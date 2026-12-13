@@ -1,0 +1,445 @@
+"""Aplikasi Streamlit Kelompok 5: deteksi lowongan kerja palsu + hasil semua skenario (S1–S5).
+
+    uv run streamlit run app/streamlit_app.py
+
+Halaman:
+- Ringkasan       : hasil terbaik tiap skenario dan F1 semua varian (validation).
+- Cek lowongan    : isi/tempel lowongan -> label, probabilitas, fitur penentu, topik LDA.
+- Hasil skenario  : tabel metrik, kurva precision-recall, dan confusion matrix per skenario.
+- Uji McNemar     : bandingkan dua varian pada validation.
+- Data & EDA      : ringkasan dataset dan temuan EDA (data train).
+
+Semua angka hasil dibaca dari results/*.csv dan preds/*_val.npy. Test set belum dipakai.
+"""
+from __future__ import annotations
+
+import altair as alt
+import numpy as np
+import pandas as pd
+import streamlit as st
+
+import core
+from common import LABEL, load_split
+
+st.set_page_config(page_title="Deteksi Lowongan Palsu · Kelompok 5", page_icon=":material/policy:", layout="wide")
+
+ASLI, PALSU, ABU, TOP, MUDA = "#2F6DB5", "#D9731A", "#8A8F98", "#1F5FA8", "#A9B8CA"
+NOTE_VAL = "Validation set (n = 2.368, 101 palsu). Test set belum dipakai: dievaluasi sekali di tahap final."
+
+
+# --------------------------------------------------------------------------- data bersama (di-cache)
+
+@st.cache_data
+def results() -> pd.DataFrame:
+    return core.load_results()
+
+
+@st.cache_data
+def summ() -> pd.DataFrame:
+    return core.summary(results())
+
+
+@st.cache_data
+def y_val() -> np.ndarray:
+    return core.y_val()
+
+
+@st.cache_data
+def val_pred(name: str):
+    return core.val_pred(name)
+
+
+@st.cache_data
+def split(name: str) -> pd.DataFrame:
+    return load_split(name)
+
+
+@st.cache_data(show_spinner="Menghitung kinerja model aplikasi di validation...")
+def app_val_f1(key: str) -> dict:
+    from common import evaluate, prepare
+    va = prepare(split("val"))
+    return evaluate(va[LABEL].to_numpy(), model(key).predict_proba(va)[:, 1])
+
+
+@st.cache_resource(show_spinner="Menyiapkan model (pertama kali: dilatih di data train, ±1–3 menit)...")
+def model(key: str):
+    return core.load_model(key)
+
+
+
+def pct(x: float) -> str:
+    return f"{x:.1%}".replace(".", ",")
+
+
+def num(x: float, d: int = 3) -> str:
+    return f"{x:.{d}f}".replace(".", ",")
+
+
+# --------------------------------------------------------------------------- halaman: ringkasan
+
+def page_ringkasan():
+    st.title("Deteksi lowongan kerja palsu")
+    st.caption("Kelompok 5 · FP Data Mining · data multimodal (teks + tabular), topic modeling, dan ensemble learning")
+
+    s = summ()
+    base = s.loc[core.BASELINE_NAME]
+    best = core.best_per_scenario(s)
+    top = best.sort_values(["f1", "pr_auc"], ascending=False).iloc[0]
+
+    c = st.columns(4)
+    c[0].metric("Lowongan setelah dedup", "15.787", "673 palsu (4,3%)", delta_color="off")
+    c[1].metric("Varian diuji", f"{len(s) - 1 - len(core.NOT_REPORTED & set(s.index))}", "5 skenario", delta_color="off")
+    c[2].metric("F1 baseline v2", num(base.f1), f"precision {num(base.precision, 2)}, recall {num(base.recall, 2)}",
+                delta_color="off")
+    c[3].metric(f"F1 terbaik: {top.varian}", num(top.f1), f"{top.delta_f1:+.3f} vs baseline".replace(".", ","))
+
+    st.subheader("Varian terbaik tiap skenario")
+    cols = st.columns(len(best))
+    for col, (name, r) in zip(cols, best.iterrows()):
+        info = core.SCENARIOS[r.skenario]
+        with col.container(border=True):
+            st.markdown(f"**{info['judul']}**")
+            st.caption(f"PIC: {info['pic']}")
+            st.metric(r.varian, num(r.f1), f"{r.delta_f1:+.3f}".replace(".", ","))
+
+    st.subheader("F1 kelas palsu semua varian")
+    d = s[~s.index.isin(core.NOT_REPORTED) & (s.skenario != "s0")].reset_index()
+    d["Skenario"] = d.skenario.map(lambda k: core.SCENARIOS[k]["judul"])
+    d["terbaik"] = d["name"].isin(best.index)
+    order = d.sort_values(["skenario", "f1"], ascending=[True, False])["varian"].tolist()
+    bars = alt.Chart(d).mark_bar(height=16).encode(
+        x=alt.X("f1:Q", title="F1 kelas palsu (validation, ambang 0,5)", scale=alt.Scale(domain=[0, 1])),
+        y=alt.Y("varian:N", sort=order, title=None, axis=alt.Axis(labelLimit=320)),
+        color=alt.condition("datum.terbaik", alt.value(TOP), alt.value(MUDA)),
+        tooltip=["Skenario", "varian", alt.Tooltip("f1:Q", format=".3f"), alt.Tooltip("precision:Q", format=".3f"),
+                 alt.Tooltip("recall:Q", format=".3f"), alt.Tooltip("pr_auc:Q", format=".3f"), "n_seed"])
+    rule = alt.Chart(pd.DataFrame({"x": [base.f1]})).mark_rule(color=PALSU, strokeDash=[6, 4], size=2).encode(x="x:Q")
+    text = bars.mark_text(align="left", dx=4, fontSize=12).encode(text=alt.Text("f1:Q", format=".3f"),
+                                                                    color=alt.value(ABU))
+    st.altair_chart((bars + text + rule).properties(height=26 * len(d)), width="stretch")
+    st.caption(f"Garis putus oranye = baseline v2 ({num(base.f1)}). Batang gelap = terbaik per skenario. "
+               f"Varian dengan beberapa seed memakai rata-rata seed. {NOTE_VAL}")
+
+    st.info("**Temuan sementara.** Baseline LR terlalu banyak menandai lowongan di ambang 0,5 (recall tinggi, "
+            "precision rendah), sehingga varian yang menaikkan precision memberi F1 lebih tinggi. Kelima skenario "
+            "punya varian di atas baseline: BoW (S1), teks saja (S2), SMOTE (S3), SVM terkalibrasi (S4), dan "
+            "stacking (S5, tertinggi). Stacking belum berbeda signifikan dari SVM tunggal (lihat Uji McNemar); "
+            "varian terbaik tiap skenario akan digabung di tahap final.")
+
+
+# --------------------------------------------------------------------------- halaman: cek lowongan
+
+FORM_KEYS = ["title", "company_profile", "description", "requirements", "benefits", "employment_type",
+             "required_experience", "required_education", "industry", "function", "location", "salary_range",
+             "department", "telecommuting", "has_company_logo", "has_questions"]
+
+
+def _fill(label: int):
+    """Isi form dengan satu lowongan acak dari validation set (label diketahui)."""
+    val = split("val")
+    row = val[val[LABEL] == label].sample(1, random_state=np.random.randint(1_000_000)).iloc[0]
+    for k in FORM_KEYS:
+        v = row[k]
+        st.session_state[f"f_{k}"] = bool(v) if k in ("telecommuting", "has_company_logo", "has_questions") \
+            else ("" if pd.isna(v) else str(v))
+    st.session_state["f_truth"] = "palsu" if label else "asli"
+
+
+def _clear():
+    for k in FORM_KEYS:
+        st.session_state[f"f_{k}"] = False if k in ("telecommuting", "has_company_logo", "has_questions") else ""
+    st.session_state["f_truth"] = None
+
+
+def _options(col: str) -> list[str]:
+    return [""] + sorted(split("train")[col].dropna().astype(str).unique().tolist())
+
+
+def page_cek():
+    st.title("Cek lowongan")
+    st.caption("Isi atau tempel isi lowongan. Kolom yang kosong dianggap tidak diisi, sama seperti di dataset.")
+
+    s = summ()
+    c1, c2 = st.columns([3, 2])
+    key = c1.selectbox("Model (varian terbaik tiap skenario)", list(core.DEMO_MODELS),
+                       format_func=lambda k: core.DEMO_MODELS[k][0],
+                       help="Resep sama dengan notebook pemilik skenario, di-fit di data train (seed 42).")
+    tuned = float(s.loc[key, "thr_tuned"]) if key in s.index else core.THRESHOLD
+    thr_mode = c2.radio("Ambang keputusan", ["0,5 (perbandingan utama)", f"hasil tuning validation ({num(tuned, 3)})"],
+                        horizontal=True)
+    thr = core.THRESHOLD if thr_mode.startswith("0,5") else tuned
+
+    b = st.columns([1, 1, 1, 3])
+    b[0].button("Contoh asli", on_click=_fill, args=(0,), icon=":material/check_circle:",
+                help="Lowongan asli acak dari validation set")
+    b[1].button("Contoh palsu", on_click=_fill, args=(1,), icon=":material/report:",
+                help="Lowongan palsu acak dari validation set")
+    b[2].button("Kosongkan", on_click=_clear, icon=":material/delete:")
+
+    with st.form("lowongan"):
+        l, r = st.columns([3, 2], gap="large")
+        with l:
+            st.text_input("Judul lowongan (title)", key="f_title")
+            st.text_area("Profil perusahaan (company_profile)", key="f_company_profile", height=90)
+            st.text_area("Deskripsi (description)", key="f_description", height=150)
+            st.text_area("Persyaratan (requirements)", key="f_requirements", height=90)
+            st.text_area("Benefit (benefits)", key="f_benefits", height=70)
+        with r:
+            st.selectbox("Jenis pekerjaan", _options("employment_type"), key="f_employment_type")
+            st.selectbox("Pengalaman", _options("required_experience"), key="f_required_experience")
+            st.selectbox("Pendidikan", _options("required_education"), key="f_required_education")
+            st.selectbox("Industri", _options("industry"), key="f_industry")
+            st.selectbox("Fungsi", _options("function"), key="f_function")
+            st.text_input("Lokasi (format dataset: negara, wilayah, kota)", key="f_location", placeholder="US, NY, New York")
+            st.text_input("Rentang gaji (salary_range)", key="f_salary_range", placeholder="40000-60000")
+            st.text_input("Departemen", key="f_department")
+            st.checkbox("Punya logo perusahaan", key="f_has_company_logo")
+            st.checkbox("Ada pertanyaan screening", key="f_has_questions")
+            st.checkbox("Kerja jarak jauh (telecommuting)", key="f_telecommuting")
+        go = st.form_submit_button("Periksa lowongan", type="primary", icon=":material/search:")
+
+    if not go:
+        return
+    form = {k: st.session_state.get(f"f_{k}", "") for k in FORM_KEYS}
+    if not any(str(form[k]).strip() for k in core.TEXT_COLS):
+        st.warning("Isi minimal satu kolom teks (judul, profil, deskripsi, persyaratan, atau benefit).")
+        return
+
+    m = model(key)
+    row = core.to_frame(form)
+    p = float(m.predict_proba(row)[0, 1])
+    fake = p >= thr
+
+    st.divider()
+    a, b2 = st.columns([1, 2], gap="large")
+    with a:
+        if fake:
+            st.error(f"**Terindikasi PALSU** · probabilitas {pct(p)}", icon=":material/report:")
+        else:
+            st.success(f"**Kemungkinan ASLI** · probabilitas palsu {pct(p)}", icon=":material/check_circle:")
+        st.progress(min(max(p, 0.0), 1.0))
+        st.caption(f"Ambang {num(thr, 3)} · model {core.DEMO_MODELS[key][0]}")
+        truth = st.session_state.get("f_truth")
+        if truth:
+            st.caption(f"Label sebenarnya contoh ini: **{truth}** (dari validation set).")
+        mv = app_val_f1(key)
+        st.caption(f"Model aplikasi ini di validation @0,5: F1 {num(mv['f1'])}, precision {num(mv['precision'])}, "
+                   f"recall {num(mv['recall'])}.")
+        if key in s.index and abs(mv["f1"] - s.loc[key, "f1"]) > 0.001:
+            st.caption(f"Angka resmi di results/ (dijalankan pemilik skenario): F1 {num(s.loc[key, 'f1'])}. "
+                       "Selisih berasal dari fit ulang di komputer ini; dugaan: model topik LDA (n_jobs=-1) "
+                       "tidak identik antar komputer.")
+    with b2:
+        if core.is_stack(m):
+            mem = core.explain_members(m, row)
+            st.markdown("**Suara tiap anggota ensemble**")
+            contrib_chart(mem, "kontribusi ke meta-model (bobot × logit probabilitas anggota)")
+            st.caption("Probabilitas anggota: " + "; ".join(f"{f} {pct(q)}" for f, q in zip(mem.fitur, mem.probabilitas)))
+            st.markdown("**Fitur yang paling menentukan (anggota SVM, bobot meta terbesar)**")
+        else:
+            st.markdown("**Fitur yang paling menentukan**")
+        contrib_chart(core.explain(m, row), "kontribusi ke skor (positif = mendorong ke palsu)")
+        st.caption("Kontribusi = nilai fitur × koefisien model linear (teks, tabular, dan topik).")
+
+    st.markdown("**Topik LDA dominan di lowongan ini**")
+    tp = core.topics(m, row)
+    if tp is None:
+        st.caption("Model ini tidak memakai fitur topik (S2 · teks saja), jadi distribusi topik tidak ditampilkan.")
+    else:
+        tp["porsi"] = tp.porsi.map(pct)
+        st.dataframe(tp, hide_index=True, width="stretch")
+        st.caption("Distribusi 30 topik LDA (dilatih di data train) adalah bagian fitur baseline v2.")
+
+
+def contrib_chart(ex: pd.DataFrame, title: str):
+    ex = ex.assign(arah=np.where(ex.kontribusi > 0, "ke palsu", "ke asli"))
+    ch = alt.Chart(ex).mark_bar().encode(
+        x=alt.X("kontribusi:Q", title=title),
+        y=alt.Y("fitur:N", sort=alt.EncodingSortField("kontribusi", op="sum", order="descending"), title=None,
+                axis=alt.Axis(labelLimit=320)),
+        color=alt.Color("arah:N", scale=alt.Scale(domain=["ke palsu", "ke asli"], range=[PALSU, ASLI]),
+                        legend=alt.Legend(title=None, orient="bottom")),
+        tooltip=["fitur", alt.Tooltip("kontribusi:Q", format=".3f")])
+    st.altair_chart(ch.properties(height=34 * len(ex) + 40), width="stretch")
+
+
+# --------------------------------------------------------------------------- halaman: hasil skenario
+
+def page_skenario():
+    st.title("Hasil per skenario")
+    s = summ()
+    sc = st.segmented_control("Skenario", list(core.SCENARIOS), default="s1",
+                              format_func=lambda k: core.SCENARIOS[k]["judul"].split(" · ")[0] + " · "
+                              + core.SCENARIOS[k]["judul"].split(" · ")[1])
+    if sc is None:
+        return
+    info = core.SCENARIOS[sc]
+    st.subheader(info["judul"])
+    a, b = st.columns([2, 3])
+    a.markdown(f"**PIC:** {info['pic']}  \n**Faktor yang diubah:** {info['faktor']}  \n"
+               f"**Pembanding:** {info['baseline']}")
+    b.markdown(f"**Hipotesis.** {info['hipotesis']}  \n"
+               "Tiap varian mengubah tepat satu komponen baseline, jadi selisih hasil bisa dikaitkan ke faktor itu.")
+
+    t = core.scenario_table(s, sc)
+    if len(t) <= 1:
+        st.warning("Belum ada hasil untuk skenario ini di results/.")
+        return
+    best = t.drop(core.BASELINE_NAME).drop(index=list(core.NOT_REPORTED), errors="ignore").iloc[0]
+    verdict = "lebih baik" if best.delta_f1 > 0 else "tidak lebih baik"
+    st.success(f"Varian terbaik: **{best.varian}**, F1 {num(best.f1)} ({best.delta_f1:+.3f} vs baseline, "
+               f"{verdict}).".replace("+0.", "+0,").replace("-0.", "−0,"))
+
+    show = t[["varian"] + core.METRICS + ["f1_std", "n_seed", "f1_tuned", "thr_tuned", "delta_f1"]].rename(columns={
+        "varian": "Varian", "f1": "F1", "precision": "Precision", "recall": "Recall", "pr_auc": "PR-AUC",
+        "mcc": "MCC", "f1_std": "± std F1", "n_seed": "Seed", "f1_tuned": "F1 @tuned", "thr_tuned": "Ambang tuned",
+        "delta_f1": "Δ F1"})
+    st.dataframe(show.style.format({c: "{:.3f}" for c in show.columns if c not in ("Varian", "Seed")}, na_rep="–")
+                 .apply(lambda r: ["font-weight: bold" if r.name == best.name else "" for _ in r], axis=1),
+                 width="stretch")
+    st.caption("Rata-rata antar seed, ambang 0,5. F1 @tuned memakai ambang terbaik di validation (dilaporkan terpisah). "
+               + NOTE_VAL)
+    if sc == "s5":
+        st.caption("Kandidat dasar (SVM, NB) hanya bahan ensemble Stage 1, bukan varian S5 yang dilaporkan. "
+                   "Cascade Stage 1 memakai XGBoost sebagai model kedua; tahap final memakai DistilBERT.")
+
+    st.markdown("#### Grafik perbandingan")
+    metric = st.radio("Metrik", core.METRICS, horizontal=True, format_func=core.METRIC_LABEL.get)
+    d = t.reset_index()
+    d["jenis"] = np.where(d.name == core.BASELINE_NAME, "baseline", np.where(d.name == best.name, "terbaik", "varian"))
+    ch = alt.Chart(d).mark_bar().encode(
+        x=alt.X(f"{metric}:Q", title=core.METRIC_LABEL[metric], scale=alt.Scale(domain=[0, 1])),
+        y=alt.Y("varian:N", sort=d.sort_values(metric, ascending=False)["varian"].tolist(), title=None,
+                axis=alt.Axis(labelLimit=320)),
+        color=alt.Color("jenis:N", scale=alt.Scale(domain=["terbaik", "varian", "baseline"], range=[TOP, MUDA, ABU]),
+                        legend=alt.Legend(title=None, orient="bottom")),
+        tooltip=["varian", alt.Tooltip(f"{metric}:Q", format=".3f")])
+    txt = ch.mark_text(align="left", dx=4).encode(text=alt.Text(f"{metric}:Q", format=".3f"), color=alt.value(ABU))
+    st.altair_chart((ch + txt).properties(height=34 * len(d) + 40), width="stretch")
+
+    st.markdown("#### Kurva precision–recall dan confusion matrix")
+    names = [n for n in t.index if val_pred(n) is not None]
+    default = [n for n in [best.name, core.BASELINE_NAME] if n in names]
+    pick = st.multiselect("Varian", names, default=default, format_func=lambda n: t.loc[n, "varian"])
+    y = y_val()
+    if pick:
+        from sklearn.metrics import precision_recall_curve
+        curves = []
+        for n in pick:
+            pr, rc, _ = precision_recall_curve(y, val_pred(n))
+            curves.append(pd.DataFrame({"recall": rc, "precision": pr, "varian": t.loc[n, "varian"]}))
+        cv = alt.Chart(pd.concat(curves)).mark_line().encode(
+            x=alt.X("recall:Q", scale=alt.Scale(domain=[0, 1])), y=alt.Y("precision:Q", scale=alt.Scale(domain=[0, 1])),
+            color=alt.Color("varian:N", scale=alt.Scale(scheme="tableau10"),
+                            legend=alt.Legend(title=None, orient="bottom", labelLimit=320)))
+        l, r = st.columns([3, 2], gap="large")
+        l.altair_chart(cv.properties(height=360), width="stretch")
+        with r:
+            n = st.selectbox("Confusion matrix untuk", pick, format_func=lambda n: t.loc[n, "varian"])
+            use_t = st.toggle(f"Pakai ambang hasil tuning ({num(t.loc[n, 'thr_tuned'], 3)})")
+            thr = float(t.loc[n, "thr_tuned"]) if use_t else core.THRESHOLD
+            cm = core.confusion(y, val_pred(n), thr)
+            st.dataframe(pd.DataFrame({"Prediksi asli": [cm["tn"], cm["fn"]], "Prediksi palsu": [cm["fp"], cm["tp"]]},
+                                      index=["Asli (sebenarnya)", "Palsu (sebenarnya)"]), width="stretch")
+            st.caption(f"{cm['tp']} dari {cm['tp'] + cm['fn']} lowongan palsu ditemukan; "
+                       f"{cm['fp']} lowongan asli salah ditandai.")
+        st.caption("Kurva dan confusion matrix dari prediksi validation seed 42 (preds/*_val.npy).")
+
+
+# --------------------------------------------------------------------------- halaman: McNemar
+
+def page_mcnemar():
+    st.title("Uji McNemar")
+    st.caption("Apakah selisih dua varian di validation nyata atau hanya kebetulan? Uji eksak (binomial) "
+               "pada lowongan yang diprediksi berbeda oleh kedua varian, ambang 0,5.")
+    s = summ()
+    names = [n for n in s.sort_values("f1", ascending=False).index if val_pred(n) is not None]
+    lab = lambda n: f"{s.loc[n, 'varian']} ({n})"  # noqa: E731
+    c = st.columns(2)
+    a = c[0].selectbox("Varian A", names, index=names.index("s5_stack") if "s5_stack" in names else 0, format_func=lab)
+    b = c[1].selectbox("Varian B", names, index=names.index("s5_base_svm") if "s5_base_svm" in names else 1, format_func=lab)
+    if a == b:
+        st.warning("Pilih dua varian yang berbeda.")
+        return
+    r = core.mcnemar(y_val(), val_pred(a), val_pred(b))
+    m = st.columns(3)
+    m[0].metric("Hanya A yang benar", r["only_a"])
+    m[1].metric("Hanya B yang benar", r["only_b"])
+    m[2].metric("p-value", f"{r['p']:.4f}".replace(".", ","))
+    if r["p"] < 0.05:
+        st.success(f"Berbeda signifikan (p < 0,05). Yang lebih sering benar: "
+                   f"**{s.loc[a if r['only_a'] > r['only_b'] else b, 'varian']}**.")
+    else:
+        st.info("Belum berbeda signifikan (p ≥ 0,05): kedua varian dilaporkan setara.")
+    st.dataframe(pd.DataFrame({"B benar": [r["both"], r["only_b"]], "B salah": [r["only_a"], r["neither"]]},
+                              index=["A benar", "A salah"]), width="content")
+    st.caption("Prediksi validation seed 42. " + NOTE_VAL)
+
+
+# --------------------------------------------------------------------------- halaman: data & EDA
+
+def page_eda():
+    st.title("Data dan EDA")
+    st.caption("EMSCAD (Kaggle “Real or Fake: Fake Job Posting Prediction”, Vidros et al., 2017): 17.880 lowongan × "
+               "18 kolom, 866 palsu (4,84%). Setelah dedup title + description: 15.787 lowongan (673 palsu).")
+    sp = pd.DataFrame([{"Split": n, "Lowongan": len(split(n)), "Palsu": int(split(n)[LABEL].sum())}
+                       for n in ("train", "val", "test")])
+    sp["% palsu"] = (sp.Palsu / sp.Lowongan).map(pct)
+    st.dataframe(sp, hide_index=True)
+    st.caption("Split stratified 70/15/15 (random_state 42); 5-fold di train untuk prediksi OOF.")
+
+    tr = split("train").copy()
+    tr["kelas"] = np.where(tr[LABEL] == 1, "palsu", "asli")
+    color = alt.Color("kelas:N", scale=alt.Scale(domain=["asli", "palsu"], range=[ASLI, PALSU]),
+                      legend=alt.Legend(title=None, orient="bottom"))
+
+    st.subheader("Kelengkapan per kelas (data train)")
+    feats = {"company_profile kosong": tr.company_profile.isna(), "punya logo perusahaan": tr.has_company_logo == 1,
+             "salary_range terisi": tr.salary_range.notna(), "requirements kosong": tr.requirements.isna(),
+             "ada pertanyaan screening": tr.has_questions == 1}
+    rows = [{"ciri": k, "kelas": c, "persen": float(v[tr.kelas == c].mean())} for k, v in feats.items()
+            for c in ("asli", "palsu")]
+    ch = alt.Chart(pd.DataFrame(rows)).mark_bar().encode(
+        x=alt.X("persen:Q", axis=alt.Axis(format="%"), title=None), y=alt.Y("kelas:N", title=None, axis=None),
+        row=alt.Row("ciri:N", title=None, header=alt.Header(labelAngle=0, labelAlign="left")), color=color,
+        tooltip=["ciri", "kelas", alt.Tooltip("persen:Q", format=".1%")])
+    st.altair_chart(ch.properties(height=40), width="content")
+
+    l, r = st.columns(2, gap="large")
+    with l:
+        st.subheader("Tingkat palsu per industri")
+        g = tr.groupby("industry")[LABEL].agg(["mean", "size"]).query("size >= 30").nlargest(10, "mean").reset_index()
+        st.altair_chart(alt.Chart(g).mark_bar(color=PALSU).encode(
+            x=alt.X("mean:Q", axis=alt.Axis(format="%"), title="% lowongan palsu"),
+            y=alt.Y("industry:N", sort="-x", title=None),
+            tooltip=["industry", alt.Tooltip("mean:Q", format=".1%"), alt.Tooltip("size:Q", title="jumlah")]),
+            width="stretch")
+        st.caption("Industri dengan minimal 30 lowongan di data train.")
+    with r:
+        st.subheader("Panjang teks")
+        tr["kata"] = tr[core.TEXT_COLS].fillna("").astype(str).agg(" ".join, axis=1).str.split().str.len()
+        st.altair_chart(alt.Chart(tr).mark_boxplot(extent="min-max", size=40).encode(
+            x=alt.X("kelas:N", title=None), y=alt.Y("kata:Q", title="jumlah kata (5 kolom teks)",
+                                                    scale=alt.Scale(type="symlog")), color=color),
+            width="stretch")
+        med = tr.groupby("kelas")["kata"].median()
+        st.caption(f"Median {med['palsu']:.0f} kata (palsu) vs {med['asli']:.0f} kata (asli): lowongan palsu lebih pendek.")
+
+    st.info("Temuan lain dari notebook 01 dan 01b: placeholder email 2,2× dan telepon 3,7× lebih sering di lowongan "
+            "palsu; kata khas palsu: *data entry, work from home, earn, cash, administrative*; topik kerja rumahan dan "
+            "administrasi mendominasi lowongan palsu (LDA, k = 30).")
+
+
+# --------------------------------------------------------------------------- navigasi
+
+pages = [
+    st.Page(page_ringkasan, title="Ringkasan", icon=":material/dashboard:", url_path="ringkasan", default=True),
+    st.Page(page_cek, title="Cek lowongan", icon=":material/search:", url_path="cek"),
+    st.Page(page_skenario, title="Hasil per skenario", icon=":material/science:", url_path="skenario"),
+    st.Page(page_mcnemar, title="Uji McNemar", icon=":material/compare_arrows:", url_path="mcnemar"),
+    st.Page(page_eda, title="Data dan EDA", icon=":material/bar_chart:", url_path="eda"),
+]
+with st.sidebar:
+    st.markdown("**Kelompok 5 · FP Data Mining**")
+    st.caption("Semua angka dari validation set. Test set belum dipakai.")
+st.navigation(pages).run()
