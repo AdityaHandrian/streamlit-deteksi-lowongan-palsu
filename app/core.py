@@ -1,7 +1,7 @@
-"""Logika aplikasi Streamlit (tanpa UI): katalog skenario, hasil, prediksi validasi, model demo.
+"""Logika aplikasi Streamlit (tanpa UI): katalog skenario, hasil, prediksi validasi/test, model demo.
 
-Semua angka berasal dari output contract repo (results/*.csv dan preds/*_val.npy), jadi varian
-baru yang mengikuti contract otomatis ikut tampil. Test set tidak dievaluasi di sini.
+Semua angka berasal dari output contract repo (results/*.csv dan preds/*_{val,test}.npy), jadi varian
+baru yang mengikuti contract otomatis ikut tampil.
 
 Model untuk halaman "Cek lowongan" dilatih sekali di data train lalu disimpan di models/ (tidak di-commit):
 
@@ -27,7 +27,7 @@ for _p in (ROOT, Path(__file__).resolve().parent):   # common.py di root, demo_m
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-from common import BASELINE, COLS, LABEL, TEXT_COLS, load_split, path, prepare, read_result  # noqa: E402
+from common import BASELINE, COLS, LABEL, TEXT_COLS, evaluate, load_split, path, prepare, read_result  # noqa: E402
 
 import demo_models as dm  # noqa: E402
 
@@ -72,8 +72,10 @@ SCENARIOS = {
         "judul": "S5 · Ensemble learning (wajib)", "pic": "Muhammad Davin Aulia Risky", "faktor": "Cara menggabungkan model",
         "hipotesis": "Gabungan model yang beragam mengalahkan model tunggal terbaik.",
         "baseline": "Logistic Regression (baseline)",
-        "varian": {"stack": "Stacking (meta-model LR di atas OOF)", "cascade": "Cascade SVM → XGBoost",
-                   "vote": "Soft voting", "xgb": "XGBoost (boosting)", "rf": "Random Forest (bagging)",
+        "varian": {"final_vote": "Soft voting (tahap final)", "final_stack": "Stacking (tahap final)",
+                   "final_cascade": "Cascade SVM → DistilBERT (tahap final)",
+                   "stack": "Stacking Stage 1 (meta-model LR di atas OOF)", "cascade": "Cascade SVM → XGBoost (Stage 1)",
+                   "vote": "Soft voting (Stage 1)", "xgb": "XGBoost (boosting)", "rf": "Random Forest (bagging)",
                    "base_svm": "Kandidat: SVM terkalibrasi", "base_nb": "Kandidat: Naive Bayes"},
     },
 }
@@ -147,6 +149,41 @@ def val_pred(name: str) -> np.ndarray | None:
     return np.load(f) if f.exists() else None
 
 
+def y_test() -> np.ndarray:
+    return load_split("test")[LABEL].to_numpy()
+
+
+def test_pred(name: str) -> np.ndarray | None:
+    f = path("preds") / f"{name}_test.npy"
+    return np.load(f) if f.exists() else None
+
+
+def test_summary(val_summ: pd.DataFrame) -> pd.DataFrame:
+    """Evaluasi test set (seed 42) untuk semua varian yang dilaporkan dan punya preds/*_test.npy."""
+    y = y_test()
+    rows = []
+    for name, r in val_summ.iterrows():
+        if name in NOT_REPORTED:
+            continue
+        p = test_pred(name)
+        if p is None:
+            continue
+        m_def = evaluate(y, p, THRESHOLD)
+        thr_t = float(r["thr_tuned"]) if pd.notna(r["thr_tuned"]) else THRESHOLD
+        m_tun = evaluate(y, p, thr_t)
+        cm = confusion(y, p, THRESHOLD)
+        rows.append({
+            "name": name, "skenario": r["skenario"], "varian": r["varian"],
+            "f1": m_def["f1"], "precision": m_def["precision"], "recall": m_def["recall"],
+            "pr_auc": m_def["pr_auc"], "mcc": m_def["mcc"],
+            "f1_val": float(r["f1"]), "f1_tuned": m_tun["f1"], "thr_tuned": thr_t,
+            "tp": cm["tp"], "fp": cm["fp"],
+        })
+    out = pd.DataFrame(rows).set_index("name")
+    out["delta_f1"] = out["f1"] - out.loc[BASELINE_NAME, "f1"]
+    return out.sort_values(["f1", "pr_auc"], ascending=False)
+
+
 def confusion(y: np.ndarray, prob: np.ndarray, thr: float = THRESHOLD) -> dict:
     pred = prob >= thr
     return {"tp": int((pred & (y == 1)).sum()), "fn": int((~pred & (y == 1)).sum()),
@@ -166,7 +203,7 @@ def mcnemar(y: np.ndarray, pa: np.ndarray, pb: np.ndarray, thr: float = THRESHOL
 
 # Varian terbaik tiap skenario (F1 validation) + baseline; resep disalin dari notebook pemiliknya.
 DEMO_MODELS = {
-    "s5_stack": ("S5 · Stacking (ensemble, F1 val terbaik)", dm.make_s5_stack),
+    "s5_stack": ("S5 · Stacking Stage 1 (ensemble ringan)", dm.make_s5_stack),
     "s4_svm": ("S4 · Linear SVM terkalibrasi", dm.make_s4_svm),
     "s2_text": ("S2 · Teks saja", dm.make_s2_text),
     "s1_bow": ("S1 · Bag of Words", dm.make_s1_bow),

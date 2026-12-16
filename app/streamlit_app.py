@@ -1,15 +1,16 @@
-"""Aplikasi Streamlit Kelompok 5: deteksi lowongan kerja palsu + hasil semua skenario (S1–S5).
+"""Aplikasi Streamlit Kelompok 5: deteksi lowongan kerja palsu + hasil semua skenario (S1–S5) & evaluasi akhir.
 
     uv run streamlit run app/streamlit_app.py
 
 Halaman:
-- Ringkasan       : hasil terbaik tiap skenario dan F1 semua varian (validation).
-- Cek lowongan    : isi/tempel lowongan -> label, probabilitas, fitur penentu, topik LDA.
-- Hasil skenario  : tabel metrik, kurva precision-recall, dan confusion matrix per skenario.
-- Uji McNemar     : bandingkan dua varian pada validation.
-- Data & EDA      : ringkasan dataset dan temuan EDA (data train).
+- Ringkasan        : hasil terbaik tiap skenario dan F1 semua varian (validation).
+- Cek lowongan     : isi/tempel lowongan -> label, probabilitas, fitur penentu, topik LDA.
+- Hasil skenario   : tabel metrik, kurva precision-recall, dan confusion matrix per skenario.
+- Evaluasi akhir   : hasil evaluasi test set untuk semua varian, perbandingan val vs test, kurva PR & confusion matrix.
+- Uji McNemar      : bandingkan dua varian pada validation atau test set.
+- Data & EDA       : ringkasan dataset dan temuan EDA (data train).
 
-Semua angka hasil dibaca dari results/*.csv dan preds/*_val.npy. Test set belum dipakai.
+Semua angka hasil dibaca dari results/*.csv dan preds/*_{val,test}.npy.
 """
 from __future__ import annotations
 
@@ -24,7 +25,8 @@ from common import LABEL, load_split
 st.set_page_config(page_title="Deteksi Lowongan Palsu · Kelompok 5", page_icon=":material/policy:", layout="wide")
 
 ASLI, PALSU, ABU, TOP, MUDA = "#2F6DB5", "#D9731A", "#8A8F98", "#1F5FA8", "#A9B8CA"
-NOTE_VAL = "Validation set (n = 2.368, 101 palsu). Test set belum dipakai: dievaluasi sekali di tahap final."
+NOTE_VAL = "Validation set (n = 2.368, 101 palsu) dipakai untuk pemilihan model. Hasil evaluasi test set ada di halaman Evaluasi akhir."
+NOTE_TEST = "Test set (n = 2.369, 101 palsu), dievaluasi sekali di tahap akhir (seed 42)."
 
 
 # --------------------------------------------------------------------------- data bersama (di-cache)
@@ -47,6 +49,21 @@ def y_val() -> np.ndarray:
 @st.cache_data
 def val_pred(name: str):
     return core.val_pred(name)
+
+
+@st.cache_data
+def test_summ() -> pd.DataFrame:
+    return core.test_summary(summ())
+
+
+@st.cache_data
+def y_test() -> np.ndarray:
+    return core.y_test()
+
+
+@st.cache_data
+def test_pred(name: str):
+    return core.test_pred(name)
 
 
 @st.cache_resource   # satu salinan di memori untuk semua pengunjung (hanya dibaca)
@@ -119,11 +136,14 @@ def page_ringkasan():
     st.caption(f"Garis putus oranye = baseline v2 ({num(base.f1)}). Batang gelap = terbaik per skenario. "
                f"Varian dengan beberapa seed memakai rata-rata seed. {NOTE_VAL}")
 
-    st.info("**Temuan sementara.** Baseline LR terlalu banyak menandai lowongan di ambang 0,5 (recall tinggi, "
+    st.info("**Ringkasan temuan.** Baseline LR terlalu banyak menandai lowongan di ambang 0,5 (recall tinggi, "
             "precision rendah), sehingga varian yang menaikkan precision memberi F1 lebih tinggi. Kelima skenario "
             "punya varian di atas baseline: BoW (S1), teks saja (S2), SMOTE (S3), SVM terkalibrasi (S4), dan "
-            "stacking (S5, tertinggi). Stacking belum berbeda signifikan dari SVM tunggal (lihat Uji McNemar); "
-            "varian terbaik tiap skenario akan digabung di tahap final.")
+            "ensemble tahap final (S5) yang menggabungkan varian terbaik lintas skenario (S2 teks saja, S3 SMOTE, "
+            "S4 SVM, S4 DistilBERT, S5 XGBoost). Di validation, **Soft voting (tahap final)** meraih F1 tertinggi "
+            "(0,878); di evaluasi akhir test set, **Stacking (tahap final)** mencatat F1 tertinggi (0,881, PR-AUC "
+            "0,933) sementara Soft voting (tahap final) mencatat F1 0,851. Lihat halaman **Evaluasi akhir** untuk "
+            "rincian test set.")
 
 
 # --------------------------------------------------------------------------- halaman: cek lowongan
@@ -163,7 +183,8 @@ def page_cek():
     c1, c2 = st.columns([3, 2])
     key = c1.selectbox("Model (varian terbaik tiap skenario)", list(core.DEMO_MODELS),
                        format_func=lambda k: core.DEMO_MODELS[k][0],
-                       help="Resep sama dengan notebook pemilik skenario, di-fit di data train (seed 42).")
+                       help="Resep sama dengan notebook pemilik skenario, di-fit di data train (seed 42). "
+                            "Ensemble tahap final memakai DistilBERT sehingga terlalu berat untuk server gratis.")
     tuned = float(s.loc[key, "thr_tuned"]) if key in s.index else core.THRESHOLD
     thr_mode = c2.radio("Ambang keputusan", ["0,5 (perbandingan utama)", f"hasil tuning validation ({num(tuned, 3)})"],
                         horizontal=True)
@@ -301,7 +322,8 @@ def page_skenario():
                + NOTE_VAL)
     if sc == "s5":
         st.caption("Kandidat dasar (SVM, NB) hanya bahan ensemble Stage 1, bukan varian S5 yang dilaporkan. "
-                   "Cascade Stage 1 memakai XGBoost sebagai model kedua; tahap final memakai DistilBERT.")
+                   "Ensemble tahap final menggabungkan varian terbaik lintas skenario (S2 teks saja, S3 SMOTE, "
+                   "S4 SVM, S4 DistilBERT, dan S5 XGBoost), sedangkan Cascade tahap final memakai SVM → DistilBERT.")
 
     st.markdown("#### Grafik perbandingan")
     metric = st.radio("Metrik", core.METRICS, horizontal=True, format_func=core.METRIC_LABEL.get)
@@ -346,22 +368,105 @@ def page_skenario():
         st.caption("Kurva dan confusion matrix dari prediksi validation seed 42 (preds/*_val.npy).")
 
 
+# --------------------------------------------------------------------------- halaman: evaluasi akhir (test set)
+
+def page_evaluasi_akhir():
+    st.title("Evaluasi akhir (test set)")
+    st.caption("Hasil evaluasi sekali jalan pada test set untuk seluruh varian yang dilaporkan. " + NOTE_TEST)
+
+    ts = test_summ()
+    base = ts.loc[core.BASELINE_NAME]
+    top_test = ts.iloc[0]
+    val_pick = ts.loc["s5_final_vote"] if "s5_final_vote" in ts.index else top_test
+
+    c = st.columns(4)
+    c[0].metric("Test set", "2.369", "101 palsu (4,3%)", delta_color="off")
+    c[1].metric("F1 baseline v2 (test)", num(base.f1),
+                f"precision {num(base.precision, 2)}, recall {num(base.recall, 2)}", delta_color="off")
+    c[2].metric(f"Terpilih di val: {val_pick.varian}", num(val_pick.f1),
+                f"{val_pick.delta_f1:+.3f} vs baseline".replace(".", ","))
+    c[3].metric(f"F1 test tertinggi: {top_test.varian}", num(top_test.f1),
+                f"{top_test.delta_f1:+.3f} vs baseline".replace(".", ","))
+
+    st.subheader("Perbandingan F1 validation vs F1 test")
+    d = ts.reset_index()
+    d["Skenario"] = d.skenario.map(lambda k: core.SCENARIOS[k]["judul"] if k in core.SCENARIOS else "S0 · Baseline")
+    long = d.melt(id_vars=["name", "varian", "Skenario"], value_vars=["f1_val", "f1"],
+                  var_name="split", value_name="nilai")
+    long["split"] = long["split"].map({"f1_val": "Validation", "f1": "Test"})
+    order = d["varian"].tolist()
+    ch = alt.Chart(long).mark_bar().encode(
+        x=alt.X("nilai:Q", title="F1 kelas palsu (ambang 0,5)", scale=alt.Scale(domain=[0, 1])),
+        y=alt.Y("varian:N", sort=order, title=None, axis=alt.Axis(labelLimit=320, labelOverlap=False)),
+        yOffset="split:N",
+        color=alt.Color("split:N", scale=alt.Scale(domain=["Test", "Validation"], range=[TOP, MUDA]),
+                        legend=alt.Legend(title=None, orient="bottom")),
+        tooltip=["Skenario", "varian", "split", alt.Tooltip("nilai:Q", format=".3f")],
+    )
+    st.altair_chart(ch.properties(height=28 * len(d) + 30), width="stretch")
+
+    st.subheader("Tabel metrik test set semua varian")
+    show = ts[["varian"] + core.METRICS + ["f1_val", "f1_tuned", "thr_tuned", "tp", "fp", "delta_f1"]].rename(columns={
+        "varian": "Varian", "f1": "F1 test", "precision": "Precision", "recall": "Recall", "pr_auc": "PR-AUC",
+        "mcc": "MCC", "f1_val": "F1 val", "f1_tuned": "F1 @tuned", "thr_tuned": "Ambang val",
+        "tp": "Palsu ditemukan", "fp": "Salah alarm", "delta_f1": "Δ F1 vs base"})
+    st.dataframe(show.style.format({c: "{:.3f}" for c in show.columns if c not in ("Varian", "Palsu ditemukan", "Salah alarm")},
+                                   na_rep="–")
+                 .apply(lambda r: ["font-weight: bold" if r.name == top_test.name else "" for _ in r], axis=1),
+                 width="stretch")
+    st.caption("Ambang val adalah ambang hasil tuning pada validation set yang diterapkan ke test set.")
+
+    st.markdown("#### Kurva precision–recall dan confusion matrix (test set)")
+    names = [n for n in ts.index if test_pred(n) is not None]
+    default = [n for n in ["s5_final_stack", "s5_final_vote", "s4_svm", core.BASELINE_NAME] if n in names]
+    pick = st.multiselect("Varian", names, default=default, format_func=lambda n: ts.loc[n, "varian"])
+    y = y_test()
+    if pick:
+        from sklearn.metrics import precision_recall_curve
+        curves = []
+        for n in pick:
+            pr, rc, _ = precision_recall_curve(y, test_pred(n))
+            curves.append(pd.DataFrame({"recall": rc, "precision": pr, "varian": ts.loc[n, "varian"]}))
+        cv = alt.Chart(pd.concat(curves)).mark_line().encode(
+            x=alt.X("recall:Q", scale=alt.Scale(domain=[0, 1])), y=alt.Y("precision:Q", scale=alt.Scale(domain=[0, 1])),
+            color=alt.Color("varian:N", scale=alt.Scale(scheme="tableau10"),
+                            legend=alt.Legend(title=None, orient="bottom", labelLimit=320)))
+        l, r = st.columns([3, 2], gap="large")
+        l.altair_chart(cv.properties(height=360), width="stretch")
+        with r:
+            n = st.selectbox("Confusion matrix (test) untuk", pick, format_func=lambda n: ts.loc[n, "varian"])
+            use_t = st.toggle(f"Pakai ambang hasil tuning val ({num(ts.loc[n, 'thr_tuned'], 3)})")
+            thr = float(ts.loc[n, "thr_tuned"]) if use_t else core.THRESHOLD
+            cm = core.confusion(y, test_pred(n), thr)
+            st.dataframe(pd.DataFrame({"Prediksi asli": [cm["tn"], cm["fn"]], "Prediksi palsu": [cm["fp"], cm["tp"]]},
+                                      index=["Asli (sebenarnya)", "Palsu (sebenarnya)"]), width="stretch")
+            st.caption(f"{cm['tp']} dari {cm['tp'] + cm['fn']} lowongan palsu ditemukan; "
+                       f"{cm['fp']} lowongan asli salah ditandai.")
+
+
 # --------------------------------------------------------------------------- halaman: McNemar
 
 def page_mcnemar():
     st.title("Uji McNemar")
-    st.caption("Apakah selisih dua varian di validation nyata atau hanya kebetulan? Uji eksak (binomial) "
+    st.caption("Apakah selisih dua varian nyata atau hanya kebetulan? Uji eksak (binomial) "
                "pada lowongan yang diprediksi berbeda oleh kedua varian, ambang 0,5.")
-    s = summ()
-    names = [n for n in s.sort_values("f1", ascending=False).index if val_pred(n) is not None]
+    split_mode = st.radio("Split evaluasi", ["Validation set", "Test set"], horizontal=True)
+    is_test = split_mode == "Test set"
+    s = test_summ() if is_test else summ()
+    pred_fn = test_pred if is_test else val_pred
+    y = y_test() if is_test else y_val()
+
+    names = [n for n in s.sort_values("f1", ascending=False).index if pred_fn(n) is not None]
     lab = lambda n: f"{s.loc[n, 'varian']} ({n})"  # noqa: E731
+    def_a = "s5_final_stack" if (is_test and "s5_final_stack" in names) else ("s5_final_vote" if "s5_final_vote" in names else names[0])
+    def_b = "s4_svm" if "s4_svm" in names else names[min(1, len(names) - 1)]
     c = st.columns(2)
-    a = c[0].selectbox("Varian A", names, index=names.index("s5_stack") if "s5_stack" in names else 0, format_func=lab)
-    b = c[1].selectbox("Varian B", names, index=names.index("s5_base_svm") if "s5_base_svm" in names else 1, format_func=lab)
+    a = c[0].selectbox("Varian A", names, index=names.index(def_a), format_func=lab)
+    b = c[1].selectbox("Varian B", names, index=names.index(def_b), format_func=lab)
     if a == b:
         st.warning("Pilih dua varian yang berbeda.")
         return
-    r = core.mcnemar(y_val(), val_pred(a), val_pred(b))
+    r = core.mcnemar(y, pred_fn(a), pred_fn(b))
     m = st.columns(3)
     m[0].metric("Hanya A yang benar", r["only_a"])
     m[1].metric("Hanya B yang benar", r["only_b"])
@@ -373,7 +478,7 @@ def page_mcnemar():
         st.info("Belum berbeda signifikan (p ≥ 0,05): kedua varian dilaporkan setara.")
     st.dataframe(pd.DataFrame({"B benar": [r["both"], r["only_b"]], "B salah": [r["only_a"], r["neither"]]},
                               index=["A benar", "A salah"]), width="content")
-    st.caption("Prediksi validation seed 42. " + NOTE_VAL)
+    st.caption(f"Prediksi {'test' if is_test else 'validation'} seed 42. " + (NOTE_TEST if is_test else NOTE_VAL))
 
 
 # --------------------------------------------------------------------------- halaman: data & EDA
@@ -436,10 +541,11 @@ pages = [
     st.Page(page_ringkasan, title="Ringkasan", icon=":material/dashboard:", url_path="ringkasan", default=True),
     st.Page(page_cek, title="Cek lowongan", icon=":material/search:", url_path="cek"),
     st.Page(page_skenario, title="Hasil per skenario", icon=":material/science:", url_path="skenario"),
+    st.Page(page_evaluasi_akhir, title="Evaluasi akhir", icon=":material/fact_check:", url_path="evaluasi"),
     st.Page(page_mcnemar, title="Uji McNemar", icon=":material/compare_arrows:", url_path="mcnemar"),
     st.Page(page_eda, title="Data dan EDA", icon=":material/bar_chart:", url_path="eda"),
 ]
 with st.sidebar:
     st.markdown("**Kelompok 5 · FP Data Mining**")
-    st.caption("Semua angka dari validation set. Test set belum dipakai.")
+    st.caption("Pemilihan model pada validation set; evaluasi akhir pada test set.")
 st.navigation(pages).run()

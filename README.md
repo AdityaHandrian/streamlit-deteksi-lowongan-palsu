@@ -29,11 +29,11 @@ streamlit run app/streamlit_app.py
 
 | Path | Isi |
 |---|---|
-| `app/streamlit_app.py` | Tampilan: Ringkasan, Cek lowongan, Hasil per skenario, Uji McNemar, Data dan EDA |
+| `app/streamlit_app.py` | Tampilan: Ringkasan, Cek lowongan, Hasil per skenario, Evaluasi akhir, Uji McNemar, Data dan EDA |
 | `app/core.py`, `app/demo_models.py` | Logika aplikasi dan resep model |
 | `common.py`, `config.yaml` | Fitur dan pengaturan bersama dari repo kelompok |
 | `models/` | Model yang sudah dilatih di data train (dikompresi) |
 | `results/`, `preds/` | Metrik dan prediksi tiap varian |
 | `data/` | Split train/val/test |
 
-Semua angka di aplikasi berasal dari data validasi. Sumber data: Kaggle "Real or Fake: Fake Job Posting Prediction" (EMSCAD).
+Pemilihan model memakai data validasi; evaluasi akhir menggunakan test set. Sumber data: Kaggle "Real or Fake: Fake Job Posting Prediction" (EMSCAD).
