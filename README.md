@@ -3,10 +3,20 @@
 Web: https://deteksi-lowongan-palsu-kel5.streamlit.app/
 
 Aplikasi demo Final Project Data Mining, Kelompok 5 (dataset EMSCAD, teks + tabular).
-Repo ini hanya berisi aplikasi dan berkas yang dibutuhkannya; kode penelitian ada di repo kelompok.
+Repo ini hanya berisi aplikasi dan berkas yang dibutuhkannya; kode penelitian ada di repo kelompok (`Vinoryz/fp-datmin-kelompok-5`).
 
 - Aplikasi dibuat: 13 Desember 2026
 - Dipublikasikan di repo ini: 16 Desember 2026
+
+## Anggota dan pembagian tugas
+
+| Skenario | Fokus pengujian | PIC | NRP |
+|---|---|---|---|
+| S1 | Representasi teks | Jasmine Putri Alesyah | 5025231303 |
+| S2 | Set fitur | Ahmad Fadhilah Mappisara | 5025221195 |
+| S3 | Penanganan imbalance | Ignatius Devon Andri Putra | 5025231159 |
+| S4 | Perbandingan model | Muhammad Aditya Handrian | 5025231292 |
+| S5 | Kombinasi model (ensemble) | Muhammad Davin Aulia Risky | 5025231275 |
 
 ## Menjalankan (Python 3.11)
 
