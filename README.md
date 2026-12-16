@@ -1,5 +1,7 @@
 # Deteksi Lowongan Kerja Palsu: aplikasi Streamlit
 
+Web: https://deteksi-lowongan-palsu-kel5.streamlit.app/
+
 Aplikasi demo Final Project Data Mining, Kelompok 5 (dataset EMSCAD, teks + tabular).
 Repo ini hanya berisi aplikasi dan berkas yang dibutuhkannya; kode penelitian ada di repo kelompok.
 
