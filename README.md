@@ -34,6 +34,7 @@ streamlit run app/streamlit_app.py
 | `common.py`, `config.yaml` | Fitur dan pengaturan bersama dari repo kelompok |
 | `models/` | Model yang sudah dilatih di data train (dikompresi) |
 | `results/`, `preds/` | Metrik dan prediksi tiap varian |
+| `laporan/tabel/` | Tabel ringkasan SHAP, LIME, dan analisis kesalahan untuk halaman Evaluasi akhir |
 | `data/` | Split train/val/test |
 
 Pemilihan model memakai data validasi; evaluasi akhir menggunakan test set. Sumber data: Kaggle "Real or Fake: Fake Job Posting Prediction" (EMSCAD).

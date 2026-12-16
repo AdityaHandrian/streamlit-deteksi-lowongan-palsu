@@ -158,6 +158,11 @@ def test_pred(name: str) -> np.ndarray | None:
     return np.load(f) if f.exists() else None
 
 
+def load_report_table(filename: str) -> pd.DataFrame | None:
+    f = ROOT / "laporan" / "tabel" / filename
+    return pd.read_csv(f) if f.exists() else None
+
+
 def test_summary(val_summ: pd.DataFrame) -> pd.DataFrame:
     """Evaluasi test set (seed 42) untuk semua varian yang dilaporkan dan punya preds/*_test.npy."""
     y = y_test()

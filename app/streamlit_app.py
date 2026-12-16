@@ -443,6 +443,88 @@ def page_evaluasi_akhir():
             st.caption(f"{cm['tp']} dari {cm['tp'] + cm['fn']} lowongan palsu ditemukan; "
                        f"{cm['fp']} lowongan asli salah ditandai.")
 
+    st.divider()
+    st.subheader("Interpretasi model (SHAP & LIME) dan analisis kesalahan")
+    t_shap, t_lime, t_err = st.tabs(["SHAP (global)", "LIME (contoh lokal)", "Analisis kesalahan"])
+
+    with t_shap:
+        porsi = core.load_report_table("shap_porsi.csv")
+        fitur = core.load_report_table("shap_fitur.csv")
+        if porsi is not None and fitur is not None:
+            porsi = porsi.rename(columns={porsi.columns[0]: "modalitas"})
+            pm = porsi.melt(id_vars="modalitas", var_name="model", value_name="porsi")
+            st.markdown("**Porsi kontribusi modalitas (SHAP absolut)**")
+            ch_p = alt.Chart(pm).mark_bar().encode(
+                x=alt.X("porsi:Q", axis=alt.Axis(format="%"), title="Porsi kontribusi"),
+                y=alt.Y("model:N", title=None),
+                color=alt.Color("modalitas:N", scale=alt.Scale(domain=["teks", "tabular", "topik"],
+                                                               range=[TOP, PALSU, MUDA]),
+                                legend=alt.Legend(title=None, orient="bottom")),
+                tooltip=["model", "modalitas", alt.Tooltip("porsi:Q", format=".1%")],
+            )
+            st.altair_chart(ch_p.properties(height=130), width="stretch")
+
+            fitur = fitur.rename(columns={fitur.columns[0]: "model"})
+            mod = st.radio("Model SHAP", fitur["model"].unique().tolist(), horizontal=True)
+            df_f = fitur[fitur["model"] == mod].copy()
+            ch_f = alt.Chart(df_f).mark_bar().encode(
+                x=alt.X("shap:Q", title="Rata-rata |SHAP|"),
+                y=alt.Y("fitur:N", sort="-x", title=None, axis=alt.Axis(labelLimit=320, labelOverlap=False)),
+                color=alt.Color("arah:N", scale=alt.Scale(domain=["palsu", "asli"], range=[PALSU, ASLI]),
+                                legend=alt.Legend(title="Mendorong ke", orient="bottom")),
+                tooltip=["fitur", alt.Tooltip("shap:Q", format=".4f"), "arah"],
+            )
+            st.altair_chart(ch_f.properties(height=28 * len(df_f) + 30), width="stretch")
+            st.caption("Sumber: evaluasi akhir (test set). Fitur teks menyumbang porsi terbesar (~58–63%), "
+                       "diikuti tabular (~20–35%) dan topik LDA (~7–16%).")
+
+    with t_lime:
+        lime = core.load_report_table("lime_contoh.csv")
+        if lime is not None:
+            kasus_list = lime["kasus"].unique().tolist()
+            pilih = st.selectbox("Pilih contoh kasus test set", kasus_list)
+            sub = lime[lime["kasus"] == pilih].copy()
+            judul = sub["judul"].iloc[0]
+            p_fin = float(sub["p_final"].iloc[0])
+            st.caption(f"Judul lowongan: **{judul}** · probabilitas palsu model terpilih (Soft voting tahap final): "
+                       f"**{pct(p_fin)}**")
+            sub["arah"] = np.where(sub["bobot"] > 0, "ke palsu", "ke asli")
+            ch_l = alt.Chart(sub).mark_bar().encode(
+                x=alt.X("bobot:Q", title="Bobot kata LIME (positif = mendorong ke palsu)"),
+                y=alt.Y("kata:N", sort=alt.EncodingSortField("bobot", op="sum", order="descending"), title=None),
+                color=alt.Color("arah:N", scale=alt.Scale(domain=["ke palsu", "ke asli"], range=[PALSU, ASLI]),
+                                legend=alt.Legend(title=None, orient="bottom")),
+                tooltip=["kata", alt.Tooltip("bobot:Q", format=".4f")],
+            )
+            st.altair_chart(ch_l.properties(height=32 * len(sub) + 30), width="stretch")
+
+    with t_err:
+        ciri = core.load_report_table("ciri_kesalahan.csv")
+        daftar = core.load_report_table("daftar_kesalahan.csv")
+        if ciri is not None:
+            st.markdown("**Ringkasan ciri prediksi (model terpilih: Soft voting tahap final di test set)**")
+            c_show = ciri.rename(columns={
+                "hasil": "Kategori", "n": "Jumlah", "profil_kosong": "Profil kosong",
+                "punya_logo": "Punya logo", "ada_pertanyaan": "Ada pertanyaan",
+                "gaji_terisi": "Gaji terisi", "median_kata": "Median kata",
+                "punya_kembaran": "Punya kembaran", "median_prob": "Median prob",
+            })
+            st.dataframe(c_show.style.format({
+                "Profil kosong": "{:.1%}", "Punya logo": "{:.1%}", "Ada pertanyaan": "{:.1%}",
+                "Gaji terisi": "{:.1%}", "Punya kembaran": "{:.1%}",
+                "Median kata": "{:.0f}", "Median prob": "{:.3f}",
+            }), hide_index=True, width="stretch")
+            st.caption("Lowongan asli yang salah ditandai (salah alarm) umumnya sangat singkat (median 100 kata), "
+                       "87% tanpa profil perusahaan, dan hanya 20% punya logo — mirip pola lowongan palsu.")
+        if daftar is not None:
+            st.markdown("**Daftar 30 kasus kesalahan di test set**")
+            jenis = st.radio("Filter kesalahan", ["Semua", "palsu lolos", "salah alarm"], horizontal=True)
+            df_e = daftar if jenis == "Semua" else daftar[daftar["hasil"] == jenis]
+            e_show = df_e[["job_id", "hasil", "title", "industry", "function", "has_company_logo", "kata", "p"]].rename(
+                columns={"job_id": "ID", "hasil": "Kesalahan", "title": "Judul", "industry": "Industri",
+                         "function": "Fungsi", "has_company_logo": "Logo", "kata": "Kata", "p": "Prob palsu"})
+            st.dataframe(e_show.style.format({"Prob palsu": "{:.3f}"}), hide_index=True, width="stretch")
+
 
 # --------------------------------------------------------------------------- halaman: McNemar
 
