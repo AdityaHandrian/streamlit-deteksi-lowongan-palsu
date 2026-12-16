@@ -109,7 +109,7 @@ def page_ringkasan():
     order = d.sort_values(["skenario", "f1"], ascending=[True, False])["varian"].tolist()
     bars = alt.Chart(d).mark_bar(height=16).encode(
         x=alt.X("f1:Q", title="F1 kelas palsu (validation, ambang 0,5)", scale=alt.Scale(domain=[0, 1])),
-        y=alt.Y("varian:N", sort=order, title=None, axis=alt.Axis(labelLimit=320)),
+        y=alt.Y("varian:N", sort=order, title=None, axis=alt.Axis(labelLimit=320, labelOverlap=False)),
         color=alt.condition("datum.terbaik", alt.value(TOP), alt.value(MUDA)),
         tooltip=["Skenario", "varian", alt.Tooltip("f1:Q", format=".3f"), alt.Tooltip("precision:Q", format=".3f"),
                  alt.Tooltip("recall:Q", format=".3f"), alt.Tooltip("pr_auc:Q", format=".3f"), "n_seed"])
@@ -256,7 +256,7 @@ def contrib_chart(ex: pd.DataFrame, title: str):
     ch = alt.Chart(ex).mark_bar().encode(
         x=alt.X("kontribusi:Q", title=title),
         y=alt.Y("fitur:N", sort=alt.EncodingSortField("kontribusi", op="sum", order="descending"), title=None,
-                axis=alt.Axis(labelLimit=320)),
+                axis=alt.Axis(labelLimit=320, labelOverlap=False)),
         color=alt.Color("arah:N", scale=alt.Scale(domain=["ke palsu", "ke asli"], range=[PALSU, ASLI]),
                         legend=alt.Legend(title=None, orient="bottom")),
         tooltip=["fitur", alt.Tooltip("kontribusi:Q", format=".3f")])
@@ -310,7 +310,7 @@ def page_skenario():
     ch = alt.Chart(d).mark_bar().encode(
         x=alt.X(f"{metric}:Q", title=core.METRIC_LABEL[metric], scale=alt.Scale(domain=[0, 1])),
         y=alt.Y("varian:N", sort=d.sort_values(metric, ascending=False)["varian"].tolist(), title=None,
-                axis=alt.Axis(labelLimit=320)),
+                axis=alt.Axis(labelLimit=320, labelOverlap=False)),
         color=alt.Color("jenis:N", scale=alt.Scale(domain=["terbaik", "varian", "baseline"], range=[TOP, MUDA, ABU]),
                         legend=alt.Legend(title=None, orient="bottom")),
         tooltip=["varian", alt.Tooltip(f"{metric}:Q", format=".3f")])
