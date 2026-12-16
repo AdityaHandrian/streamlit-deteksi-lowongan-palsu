@@ -49,19 +49,18 @@ def val_pred(name: str):
     return core.val_pred(name)
 
 
-@st.cache_data
+@st.cache_resource   # satu salinan di memori untuk semua pengunjung (hanya dibaca)
 def split(name: str) -> pd.DataFrame:
     return load_split(name)
 
 
-@st.cache_data(show_spinner="Menghitung kinerja model aplikasi di validation...")
+@st.cache_data
 def app_val_f1(key: str) -> dict:
-    from common import evaluate, prepare
-    va = prepare(split("val"))
-    return evaluate(va[LABEL].to_numpy(), model(key).predict_proba(va)[:, 1])
+    """Metrik validation model aplikasi, dihitung sekali dengan app/hitung_metrik.py (hemat memori server)."""
+    return core.load_app_metrics()[key]
 
 
-@st.cache_resource(show_spinner="Menyiapkan model (pertama kali: dilatih di data train, ±1–3 menit)...")
+@st.cache_resource(max_entries=1, show_spinner="Menyiapkan model...")   # satu model di memori
 def model(key: str):
     return core.load_model(key)
 
@@ -151,6 +150,7 @@ def _clear():
     st.session_state["f_truth"] = None
 
 
+@st.cache_data
 def _options(col: str) -> list[str]:
     return [""] + sorted(split("train")[col].dropna().astype(str).unique().tolist())
 

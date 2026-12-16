@@ -9,8 +9,12 @@ Model untuk halaman "Cek lowongan" dilatih sekali di data train lalu disimpan di
 """
 from __future__ import annotations
 
+import json
+import os
 import sys
 from pathlib import Path
+
+os.environ.setdefault("OMP_NUM_THREADS", "1")   # server gratis: CPU dan memori terbatas
 
 import joblib
 import numpy as np
@@ -185,7 +189,25 @@ def train_model(key: str):
 
 def load_model(key: str):
     f = model_file(key)
-    return joblib.load(f) if f.exists() else train_model(key)
+    return single_thread(joblib.load(f) if f.exists() else train_model(key))
+
+
+def single_thread(model):
+    """Prediksi memakai satu thread; hasil sama, memori lebih hemat."""
+    for m in (model.members_.values() if is_stack(model) else [model]):
+        topic = m.named_steps["features"].named_transformers_.get("topic")
+        if topic is not None:
+            topic.lda_.n_jobs = 1
+        if "n_jobs" in m.named_steps["model"].get_params():
+            m.named_steps["model"].set_params(n_jobs=1)
+    return model
+
+
+METRICS_FILE = MODEL_DIR / "app_metrics.json"
+
+
+def load_app_metrics() -> dict:
+    return json.loads(METRICS_FILE.read_text(encoding="utf-8"))
 
 
 def to_frame(form: dict) -> pd.DataFrame:
