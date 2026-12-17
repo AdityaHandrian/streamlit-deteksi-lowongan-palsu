@@ -31,14 +31,27 @@ NOTE_TEST = "Test set (n = 2.369, 101 palsu), dievaluasi sekali di tahap akhir (
 
 # --------------------------------------------------------------------------- data bersama (di-cache)
 
+def _dir_sig(folder: str, pattern: str) -> tuple[tuple[str, int], ...]:
+    """Tanda tangan daftar berkas agar cache otomatis ter-refresh saat file results/ atau preds/ berubah."""
+    return tuple((f.name, f.stat().st_size) for f in sorted(core.path(folder).glob(pattern)))
+
+
 @st.cache_data
-def results() -> pd.DataFrame:
+def _results(sig: tuple[tuple[str, int], ...]) -> pd.DataFrame:
     return core.load_results()
 
 
+def results() -> pd.DataFrame:
+    return _results(_dir_sig("results", "*.csv"))
+
+
 @st.cache_data
+def _summ(sig: tuple[tuple[str, int], ...]) -> pd.DataFrame:
+    return core.summary(_results(sig))
+
+
 def summ() -> pd.DataFrame:
-    return core.summary(results())
+    return _summ(_dir_sig("results", "*.csv"))
 
 
 @st.cache_data
@@ -47,13 +60,21 @@ def y_val() -> np.ndarray:
 
 
 @st.cache_data
-def val_pred(name: str):
+def _val_pred(name: str, sig: tuple[tuple[str, int], ...]):
     return core.val_pred(name)
 
 
+def val_pred(name: str):
+    return _val_pred(name, _dir_sig("preds", "*_val.npy"))
+
+
 @st.cache_data
+def _test_summ(res_sig: tuple[tuple[str, int], ...], pred_sig: tuple[tuple[str, int], ...]) -> pd.DataFrame:
+    return core.test_summary(_summ(res_sig))
+
+
 def test_summ() -> pd.DataFrame:
-    return core.test_summary(summ())
+    return _test_summ(_dir_sig("results", "*.csv"), _dir_sig("preds", "*_test.npy"))
 
 
 @st.cache_data
@@ -62,8 +83,12 @@ def y_test() -> np.ndarray:
 
 
 @st.cache_data
-def test_pred(name: str):
+def _test_pred(name: str, sig: tuple[tuple[str, int], ...]):
     return core.test_pred(name)
+
+
+def test_pred(name: str):
+    return _test_pred(name, _dir_sig("preds", "*_test.npy"))
 
 
 @st.cache_resource   # satu salinan di memori untuk semua pengunjung (hanya dibaca)

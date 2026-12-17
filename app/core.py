@@ -264,7 +264,11 @@ def to_frame(form: dict) -> pd.DataFrame:
         else:
             v = str(v).strip() if v is not None else ""
             row[c] = v if v else np.nan
-    return prepare(pd.DataFrame([row]))
+    df = pd.DataFrame([row])
+    for c in df.columns:
+        if c not in COLS["binary"]:
+            df[c] = df[c].astype(object)
+    return prepare(df)
 
 
 def _coef(clf) -> np.ndarray:
@@ -303,7 +307,7 @@ def pretty(model, name: str) -> str:
 
 
 def is_stack(model) -> bool:
-    return isinstance(model, dm.StackingDemo)
+    return isinstance(model, dm.StackingDemo) or (hasattr(model, "members_") and hasattr(model, "meta_"))
 
 
 def linear_part(model):

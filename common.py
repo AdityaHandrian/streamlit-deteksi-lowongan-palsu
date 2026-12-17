@@ -121,7 +121,7 @@ class TabularFeatures(BaseEstimator, TransformerMixin):
     def _frame(self, X: pd.DataFrame) -> pd.DataFrame:
         cols = self.columns or COLS
         X = X.copy()
-        X["country"] = X["location"].str.split(",").str[0].str.strip()
+        X["country"] = X["location"].astype("string").str.split(",").str[0].str.strip()
         cat = list(cols["categorical"])
         X[cat] = X[cat].replace("", np.nan).fillna("Missing").astype(str)
         return X
