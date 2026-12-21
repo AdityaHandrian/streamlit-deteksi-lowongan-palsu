@@ -8,6 +8,11 @@ Repo ini hanya berisi aplikasi dan berkas yang dibutuhkannya; kode penelitian ad
 - Aplikasi dibuat: 13 Desember 2026
 - Dipublikasikan di repo ini: 16 Desember 2026
 
+## Panduan
+
+- [Panduan aplikasi](panduan/Panduan_Aplikasi.pdf): cara memakai aplikasi dan kaitan tiap halaman dengan bagian laporan.
+- [Panduan demo Skenario 4](panduan/Panduan_Demo.pdf): langkah mengulang demo S4 beserta hasil yang seharusnya terlihat.
+
 ## Anggota
 
 | Skenario | PIC | NRP |
@@ -36,5 +41,6 @@ streamlit run app/streamlit_app.py
 | `results/`, `preds/` | Metrik dan prediksi tiap varian |
 | `laporan/tabel/` | Tabel ringkasan SHAP, LIME, dan analisis kesalahan untuk halaman Evaluasi akhir |
 | `data/` | Split train/val/test |
+| `panduan/` | Panduan aplikasi dan panduan demo (PDF) |
 
 Pemilihan model memakai data validasi; evaluasi akhir menggunakan test set. Sumber data: Kaggle "Real or Fake: Fake Job Posting Prediction" (EMSCAD).
