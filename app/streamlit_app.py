@@ -491,7 +491,7 @@ def page_evaluasi_akhir():
                                 legend=alt.Legend(title=None, orient="bottom")),
                 tooltip=["model", "modalitas", alt.Tooltip("porsi:Q", format=".1%")],
             )
-            st.altair_chart(ch_p.properties(height=130), width="stretch")
+            st.altair_chart(ch_p.properties(height=60 * pm["model"].nunique() + 110), width="stretch")
 
             fitur = fitur.rename(columns={fitur.columns[0]: "model"})
             mod = st.radio("Model SHAP", fitur["model"].unique().tolist(), horizontal=True)
