@@ -2,6 +2,8 @@
 
 Web: https://deteksi-lowongan-palsu-kel5.streamlit.app/
 
+Video demo: https://youtu.be/N1rTTrT_pBE
+
 Aplikasi demo Final Project Data Mining, Kelompok 5 (dataset EMSCAD, teks + tabular).
 Repo ini hanya berisi aplikasi dan berkas yang dibutuhkannya; kode penelitian ada di repo kelompok.
 
